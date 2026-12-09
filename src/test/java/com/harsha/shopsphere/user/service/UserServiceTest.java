@@ -67,6 +67,6 @@ class UserServiceTest {
     void getById_missingUser_throwsNotFound() {
         when(userRepository.findById(99L)).thenReturn(Optional.empty());
 
-        assertThrows(ResourceNotFoundException.class, () -> userService.getUser(99L));
+        assertThrows(ResourceNotFoundException.class, () -> userService.getById(99L));
     }
 }
