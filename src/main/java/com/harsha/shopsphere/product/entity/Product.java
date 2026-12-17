@@ -48,7 +48,7 @@ public class Product {
 
     }
 
-    public Product(Long sellerId , Category category , String name , BigDecimal price , int stock) {
+    public Product(Long sellerId , Category category , String name , String description , BigDecimal price , int stock) {
 
     }
 
