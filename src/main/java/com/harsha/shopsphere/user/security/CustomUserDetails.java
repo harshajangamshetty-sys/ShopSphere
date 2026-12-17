@@ -1,5 +1,6 @@
 package com.harsha.shopsphere.user.security;
 
+import com.harsha.shopsphere.common.security.AuthenticatedUser;
 import com.harsha.shopsphere.user.Role;
 import com.harsha.shopsphere.user.entity.User;
 import org.jspecify.annotations.Nullable;
@@ -10,7 +11,7 @@ import org.springframework.security.core.userdetails.UserDetails;
 import java.util.Collection;
 import java.util.List;
 
-public class CustomUserDetails implements UserDetails {
+public class CustomUserDetails implements UserDetails  , AuthenticatedUser {
 
     private final User user;
 
@@ -40,6 +41,11 @@ public class CustomUserDetails implements UserDetails {
 
     public Long getId() {
         return user.getId();
+    }
+
+    @Override
+    public boolean isAdmin() {
+        return user.getRole() == Role.ADMIN;
     }
 
     public Role getRole() {
