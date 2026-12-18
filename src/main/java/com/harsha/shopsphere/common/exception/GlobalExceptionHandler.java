@@ -4,6 +4,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.AccountStatusException;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -84,6 +85,22 @@ public class GlobalExceptionHandler {
     public ErrorResponse handleIntegrity(DataIntegrityViolationException ex, HttpServletRequest request) {
         // Generic on purpose: never send database or SQL text to the client.
         return error(HttpStatus.CONFLICT, "Request conflicts with existing data", request, Map.of());
+    }
+
+    // ---------- 400: unacceptable input that bean validation can't catch ----------
+    @ExceptionHandler(BadRequestException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public ErrorResponse handleBadRequest(BadRequestException ex, HttpServletRequest request) {
+        return error(HttpStatus.BAD_REQUEST, ex.getMessage(), request, Map.of());
+    }
+
+    // ---------- 409: someone else changed this row first (the @Version column) ----------
+    @ExceptionHandler(ObjectOptimisticLockingFailureException.class)
+    @ResponseStatus(HttpStatus.CONFLICT)
+    public ErrorResponse handleOptimisticLock(ObjectOptimisticLockingFailureException ex,
+                                              HttpServletRequest request) {
+        return error(HttpStatus.CONFLICT, "The resource was changed by someone else. Reload and try again.",
+                request, Map.of());
     }
 
     private ErrorResponse error(HttpStatus status, String message,
