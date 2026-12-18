@@ -23,7 +23,7 @@ import java.util.Set;
 @Service
 public class ProductService {
 
-    private final Set<String> SORTABLE_FIELDS = Set.of("id" , "name" , "price" , "stock" , "createdAt");
+    private final static Set<String> SORTABLE_FIELDS = Set.of("id" , "name" , "price" , "stock" , "createdAt");
 
     private final ProductRepository productRepository;
     private final CategoryRepository categoryRepository;
@@ -40,6 +40,9 @@ public class ProductService {
                                                 BigDecimal minPrice , BigDecimal maxPrice ,
                                                 Pageable pageable) {
         requireSortable(pageable);
+        if (minPrice != null && maxPrice != null && minPrice.compareTo(maxPrice) > 0) {
+            throw new BadRequestException("minPrice cannot be greater than maxPrice");
+        }
 
         Specification<Product> spec = ProductSpecifications.isActive();
 
@@ -93,7 +96,7 @@ public class ProductService {
         product.setCategory(findCategory(request.categoryId()));
         product.setName(request.name().trim());
         product.setPrice(request.price());
-        product.setDescription(request.description());
+        product.setDescription(clean(request.description()));
         product.setStock(request.stock());
 
         return ProductResponse.from(product);
@@ -140,6 +143,6 @@ public class ProductService {
     }
 
     private String clean(String text) {
-        return (text == null || text.isBlank() ? null : text.trim());
+        return (text == null || text.isBlank()) ? null : text.trim();
     }
 }

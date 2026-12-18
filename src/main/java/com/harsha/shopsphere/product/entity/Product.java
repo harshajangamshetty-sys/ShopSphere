@@ -49,13 +49,19 @@ public class Product {
     }
 
     public Product(Long sellerId , Category category , String name , String description , BigDecimal price , int stock) {
-
+        this.sellerId = sellerId;
+        this.category = category;
+        this.name = name;
+        this.description = description;
+        this.price = price;
+        this.stock = stock;
     }
 
     @PrePersist
     void onCreate() {
-        this.createdAt = Instant.now();
-        this.updatedAt = Instant.now();
+        Instant now = Instant.now();
+        this.createdAt = now;
+        this.updatedAt = now;
     }
 
     @PreUpdate
