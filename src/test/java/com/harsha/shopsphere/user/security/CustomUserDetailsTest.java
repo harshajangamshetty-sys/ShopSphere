@@ -60,4 +60,12 @@ class CustomUserDetailsTest {
         assertEquals(7L, details.getId());
         assertEquals(Role.SELLER, details.getRole());
     }
+
+    @ParameterizedTest
+    @EnumSource(Role.class)
+    void isAdmin_isTrueOnlyForAdmin(Role role) {
+        CustomUserDetails details = new CustomUserDetails(userWithRole(role));
+
+        assertEquals(role == Role.ADMIN, details.isAdmin());
+    }
 }

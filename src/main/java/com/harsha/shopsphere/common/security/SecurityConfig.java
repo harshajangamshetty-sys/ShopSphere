@@ -31,9 +31,12 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login").permitAll()
                         .requestMatchers(HttpMethod.GET, "/actuator/health",
                                 "/api/products/**", "/api/categories/**").permitAll()
-                        .requestMatchers("/error").permitAll()        // so unknown URLs give 404, not 401
-                        .requestMatchers("/api/users/me").authenticated() // before the admin rule below
+                        .requestMatchers("/error").permitAll()
+                        .requestMatchers("/api/users/me").authenticated()
                         .requestMatchers("/api/users/**").hasRole("ADMIN")
+                        .requestMatchers("/api/categories/**").hasRole("ADMIN")
+                        .requestMatchers("/api/products/**").hasAnyRole("SELLER", "ADMIN")
+                        .requestMatchers("/api/sellers/me/**").hasRole("SELLER")
                         .anyRequest().authenticated())
 
                 // Turns on the built-in bearer-token filter, using our decoder bean
