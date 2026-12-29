@@ -15,6 +15,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import static org.mockito.ArgumentMatchers.eq;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -189,5 +190,84 @@ class ProductServiceTest {
     void search_minPriceAboveMaxPrice_isRejected() {
         assertThrows(BadRequestException.class, () -> productService.search(
                 null, null, new BigDecimal("500"), new BigDecimal("100"), PageRequest.of(0, 20)));
+    }
+    // ---------- id tiebreaker ----------
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private Pageable pageableSentToRepository(Pageable requested) {
+        when(productRepository.findAll(any(Specification.class), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of()));
+
+        productService.search(null, null, null, null, requested);
+
+        ArgumentCaptor<Pageable> captured = ArgumentCaptor.forClass(Pageable.class);
+        verify(productRepository).findAll(any(Specification.class), captured.capture());
+        return captured.getValue();
+    }
+
+    @Test
+    void search_priceAscending_appendsIdAscending() {
+        Pageable sent = pageableSentToRepository(PageRequest.of(0, 20, Sort.by(Sort.Direction.ASC, "price")));
+
+        assertEquals(Sort.by(Sort.Order.asc("price"), Sort.Order.asc("id")), sent.getSort());
+    }
+
+    @Test
+    void search_priceDescending_appendsIdDescending() {
+        Pageable sent = pageableSentToRepository(PageRequest.of(0, 20, Sort.by(Sort.Direction.DESC, "price")));
+
+        assertEquals(Sort.by(Sort.Order.desc("price"), Sort.Order.desc("id")), sent.getSort());
+    }
+
+    @Test
+    void search_defaultSort_isUnchanged() {
+        Pageable sent = pageableSentToRepository(
+                PageRequest.of(0, 20, Sort.by(Sort.Direction.DESC, "createdAt", "id")));
+
+        assertEquals(Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")), sent.getSort());
+    }
+
+    @Test
+    void search_sortAlreadyContainsId_isUnchanged() {
+        Pageable sent = pageableSentToRepository(
+                PageRequest.of(0, 20, Sort.by(Sort.Order.desc("id"), Sort.Order.asc("price"))));
+
+        assertEquals(Sort.by(Sort.Order.desc("id"), Sort.Order.asc("price")), sent.getSort());
+    }
+
+    @Test
+    void search_twoSortFields_getsIdOnce_inTheDirectionOfTheLastField() {
+        Pageable sent = pageableSentToRepository(
+                PageRequest.of(0, 20, Sort.by(Sort.Order.asc("name"), Sort.Order.desc("price"))));
+
+        assertEquals(Sort.by(Sort.Order.asc("name"), Sort.Order.desc("price"), Sort.Order.desc("id")),
+                sent.getSort());
+    }
+
+    @Test
+    void search_noSortAtAll_sortsByIdAscending() {
+        Pageable sent = pageableSentToRepository(PageRequest.of(0, 20));
+
+        assertEquals(Sort.by(Sort.Order.asc("id")), sent.getSort());
+    }
+
+    @Test
+    void search_tiebreaker_keepsPageNumberAndSize() {
+        Pageable sent = pageableSentToRepository(PageRequest.of(3, 15, Sort.by("price")));
+
+        assertEquals(3, sent.getPageNumber());
+        assertEquals(15, sent.getPageSize());
+    }
+
+    @Test
+    void getBySellerId_priceAscending_appendsIdAscending() {
+        when(productRepository.findBySellerId(eq(5L), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of()));
+
+        productService.getBySellerId(5L, PageRequest.of(0, 20, Sort.by(Sort.Direction.ASC, "price")));
+
+        ArgumentCaptor<Pageable> captured = ArgumentCaptor.forClass(Pageable.class);
+        verify(productRepository).findBySellerId(eq(5L), captured.capture());
+        assertEquals(Sort.by(Sort.Order.asc("price"), Sort.Order.asc("id")), captured.getValue().getSort());
     }
 }

@@ -11,7 +11,9 @@ import com.harsha.shopsphere.product.entity.Product;
 import com.harsha.shopsphere.product.repository.CategoryRepository;
 import com.harsha.shopsphere.product.repository.ProductRepository;
 import com.harsha.shopsphere.product.repository.ProductSpecifications;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
@@ -58,7 +60,8 @@ public class ProductService {
         if(maxPrice != null) {
             spec = spec.and(ProductSpecifications.priceAtMost(maxPrice));
         }
-        return PageResponse.from(productRepository.findAll(spec , pageable) , ProductResponse::from);
+        Pageable stablePageable = withIdTieBreaker(pageable);
+        return PageResponse.from(productRepository.findAll(spec , stablePageable) , ProductResponse::from);
     }
 
     @Transactional(readOnly = true)
@@ -75,7 +78,7 @@ public class ProductService {
     public PageResponse<ProductResponse> getBySellerId(Long sellerId , Pageable pageable) {
         requireSortable(pageable);
 
-        return PageResponse.from(productRepository.findBySellerId(sellerId , pageable) , ProductResponse ::from);
+        return PageResponse.from(productRepository.findBySellerId(sellerId , withIdTieBreaker(pageable)) , ProductResponse ::from);
     }
 
     @Transactional
@@ -131,6 +134,22 @@ public class ProductService {
                 throw new BadRequestException("Unsupported sort field");
             }
         });
+    }
+
+    private Pageable withIdTieBreaker(Pageable pageable) {
+        if(pageable.isUnpaged()) {
+            return pageable;
+        }
+        Sort sort = pageable.getSort();
+        if(sort.getOrderFor("id") != null) {
+            return pageable;
+        }
+        Sort.Direction direction = Sort.Direction.ASC;
+        for(Sort.Order order : sort) {
+            direction = order.getDirection();
+        }
+        return PageRequest.of(pageable.getPageNumber() , pageable.getPageSize() ,
+                sort.and(Sort.by(direction , "id")));
     }
 
     private Product findOrThrow (Long id) {
