@@ -23,7 +23,7 @@ This file holds the "before" photo, the "after" photos, and the method that make
 
 | Item | Value |
 |---|---|
-| Date of baseline | 2026-12-20 (fill in) |
+| Date of baseline | 2026-12-20 |
 | Machine and OS | MacBook Air M4 (macOS) |
 | Java version | 21 |
 | Spring Boot version | 4.1.3 |
@@ -55,13 +55,13 @@ This file holds the "before" photo, the "after" photos, and the method that make
 
 ### Requests measured
 
-| # | Request | URL |
-|---|---|---|
-| 1 | Default list | `GET /api/products` |
-| 2 | Text search, common word | `GET /api/products?q=mouse` |
-| 3 | Filtered and sorted | `GET /api/products?categoryId=1&minPrice=100&maxPrice=2000&sort=price,asc` |
-| 4 | One product by id | `GET /api/products/100009` |
-| 5 | Text search, rare word | `GET /api/products?q=<rare term>` (term in section 1) |
+| # | Request                  | URL                                                                        |
+|---|--------------------------|----------------------------------------------------------------------------|
+| 1 | Default list             | `GET /api/products`                                                        |
+| 2 | Text search, common word | `GET /api/products?q=mouse`                                                |
+| 3 | Filtered and sorted      | `GET /api/products?categoryId=1&minPrice=100&maxPrice=2000&sort=price,asc` |
+| 4 | One product by id        | `GET /api/products/100009`                                                 |
+| 5 | Text search, rare word   | `GET /api/products?q=keyboard%20%23488` (term in section 1)                |
 
 Request 3 changed when the id tiebreaker was added to every sort: its query now sorts by price and then id. The first measurement (section 3, "pre-fix") used price only, so request 3 is measured again in section 3.1, and that re-take is its true baseline.
 
@@ -117,7 +117,7 @@ Take this after the fix is committed and before any index exists. Use these rows
 
 | Request | Run | Average | Median | Min | Max |
 |---|---|---|---|---|---|
-| 3 Filtered and sorted (after tiebreaker fix) | 1 |21.2 ms |20.1 ms |18.73 ms |50.037 ms |
+| 3 Filtered and sorted (after tiebreaker fix) | 1 |21.2 ms |20.1 ms |18.73 ms |50.04 ms |
 | 3 Filtered and sorted (after tiebreaker fix) | 2 |20.0 ms |18.8 ms |17.87 ms |51.72 ms |
 | 3 Filtered and sorted (after tiebreaker fix) | 3 |19.1 ms |18.3 ms |17.19 ms |42.16 ms |
 
@@ -140,7 +140,7 @@ Take this before any index exists.
 | 3 Filtered and sorted (pre-fix, for reference only) |18.1 ms |17.7% |
 | 3 Filtered and sorted (after tiebreaker fix, the real baseline) |18.8 ms |9.8 % |
 | 4 One product by id |3.0 ms |35.7% |
-| 5 Text search (rare word) |23.4 ms |3.8 % |
+| 5 Text search (rare word) |23.5 ms |3.8 % |
 
 **Fixed overhead.** Request 4 is almost pure overhead (HTTP, Spring, JSON). No database change can push any other request below this number: 3.0 ms.
 
@@ -148,7 +148,7 @@ Take this before any index exists.
 
 ## 4. Query plans (before)
 
-All six queries below were run with `EXPLAIN (ANALYZE, BUFFERS)` in TablePlus, with real values in place of the `?` placeholders. Use exactly the same options for every after plan, so the execution times are comparable.
+All queries below were run with `EXPLAIN (ANALYZE, BUFFERS)` in TablePlus, with real values in place of the `?` placeholders. Use exactly the same options for every after plan, so the execution times are comparable.
 
 ### 4.1 Default list
 
@@ -413,17 +413,18 @@ My reading, in my own words: The count repeats the same full scan with the same 
 ## 5. Findings (before)
 
 1. Slowest request and by how much: Request 2 (text search), median 49.2 ms.
-   It is 26.1 ms slower than the next slowest (default list, 23.1 ms) and
+   It is 25.7 ms slower than the next slowest (default list, 23.1 ms) and
    46.2 ms above the fixed overhead.
 2. Fixed overhead (from request 4): 3.0 ms
 3. Noise level: default list 3.1 %, text search 2.2 %, filtered and sorted 17.7 %,
-   one product by id 35.7 % (about 1 ms). Improvements below these are not reported.
+   one product by id 35.7 % (about 1 ms), request 3 re-taken 9.8%, rare word search 3.8%. Improvements below these are not reported.
 4. Wasted work per plan: every query reads the whole products table
    (2,222 buffers, about 100,001 rows) and returns very little of it.
     - Default list: reads and joins all rows, returns 20.
     - Text search: discards 87,501 rows, keeps 12,500, returns 20.
     - Filtered and sorted: discards 98,105 rows, keeps 1,896, returns 20.
     - All three counts: the same full scan to produce one number.
+    - rare word: the scan discards 99,986 rows and keeps 15. 
 5. A paged request runs two queries (the page and the count). Combined database
    time for the search: 82.0 ms (42.9 page + 39.1 count, measured with
    EXPLAIN ANALYZE, so it includes timing overhead and is not comparable to curl).
@@ -432,6 +433,7 @@ My reading, in my own words: The count repeats the same full scan with the same 
 6. The pre-fix filtered query sorted by price only, so rows with equal prices had
    no stable order. The id tiebreaker was added to every sort, and request 3 and plan 4.4
    were re-taken (sections 3.1 and 4.5).
+7. See "The count is skipped" below
 
 ---
 
@@ -468,12 +470,12 @@ Every later session must repeat sections 1 to 4 with **identical** settings, the
 
 | Change | Name or description | Date |
 |---|---|---|
-| Id tiebreaker on every sort | Code change in `ProductService`, with tests | |
-| Migration 1 | TBD (trigram index on lower(name), needs the pg_trgm extension) | |
-| Migration 2 | TBD (partial index, created_at desc then id desc, where active) | |
-| Migration 3 | TBD (partial index, category_id then price then id, where active) | |
-| Optional index | TBD (category browsing with the default sort, only if the plan shows a need) | |
-| Housekeeping indexes | TBD (seller_id, category_id) | |
+| Id tiebreaker on every sort | Code change in `ProductService`, with tests |2026-12-29 |
+| Migration 1 | idx_products_name_trgm |2026-12-30 |
+| Migration 2 | idx_products_active_newest |2026-12-30 |
+| Migration 3 | idx_products_active_category_price |2026-12-30 |
+| Migration 4 | idx_products_category |2026-12-30 |
+| Migration 5 | idx_products_seller_newest |2026-12-30 |
 | Redis cache | TBD (see the cache table below) | |
 | Anything else | TBD | |
 
@@ -493,38 +495,182 @@ Never cached: carts, orders, payments, anything behind a token, stock read durin
 
 ### 8.0 After plans
 
-Run the same six queries with the same `EXPLAIN (ANALYZE, BUFFERS)` options and the same values. Run `VACUUM (ANALYZE) products` first.
+Run all the queries with the same `EXPLAIN (ANALYZE, BUFFERS)` options and the same values. Run `VACUUM (ANALYZE) products` first.
 
 #### Stage 1: after indexes
 
-| Query | Execution time before (ms) | Execution time after (ms) | Index used | Seq Scan still present? |
-|---|---|---|---|---|
-| 4.1 Default list | 33.4 | | | |
-| 4.1b Default list count | 21.1 | | | |
-| 4.2 Text search page (common word) | 42.9 | | | |
-| 4.3 Text search count (common word) | 39.1 | | | |
-| 4.5a Filtered page (after tiebreaker fix) | 18.1 | | | |
-| 4.4b Filtered count | 21.2 | | | |
-| 4.6a Rare word page | 36.6 | | | |
-| 4.6b Rare word count | 37.7 | | | |
+| Query                                     | Execution time before (ms) | Execution time after (ms) | Index used                                                        | Seq Scan still present?                           |
+|-------------------------------------------|----------------------------|---------------------------|-------------------------------------------------------------------|---------------------------------------------------|
+| 4.1 Default list                          | 33.4                       | 0.70                      | idx_products_active_newest (Index Scan)                           | NO                                                |
+| 4.1b Default list count                   | 21.1                       | 18.20                     | idx_products_active_newest (Index Only Scan)                      | NO                                                |
+| 4.2 Text search page (common word)        | 42.9                       | 0.47                      | idx_products_active_newest (Index Scan with name filter)          | NO                                                |
+| 4.3 Text search count (common word)       | 39.1                       | 18.86                     | idx_products_name_trgm (Bitmap Index Scan, then Bitmap Heap Scan) | NO                                                |
+| 4.5a Filtered page (after tiebreaker fix) | 18.1                       | 0.55                      | idx_products_active_category_price (Index Scan)                   | NO                                                |
+| 4.4b Filtered count                       | 21.2                       | 1.28                      | idx_products_active_category_price (Index Only Scan)              | NO                                                |
+| 4.6a Rare word page                       | 36.6                       | 1.68                      | idx_products_name_trgm (Bitmap Index Scan)                        | No on products (only the 10-row categories table) |
+| 4.6b Rare word count                      | 37.7                       | 1.74                      | idx_products_name_trgm (Bitmap Index Scan)                        | NO                                                |
 
-Paste each after plan below, with a short reading in your own words.
 
+4.1 Default list
 ```
-paste the after plans here, one block per query, each with a heading line
+Limit  (cost=0.57..2.71 rows=20 width=378) (actual time=0.397..0.450 rows=20 loops=1)
+  Buffers: shared hit=25
+  ->  Nested Loop  (cost=0.57..10689.52 rows=100001 width=378) (actual time=0.395..0.446 rows=20 loops=1)
+        Buffers: shared hit=25
+        ->  Index Scan using idx_products_active_newest on products p1_0  (cost=0.42..8192.49 rows=100001 width=144) (actual time=0.293..0.305 rows=20 loops=1)
+              Buffers: shared hit=5
+        ->  Memoize  (cost=0.16..0.18 rows=1 width=234) (actual time=0.006..0.006 rows=1 loops=20)
+              Cache Key: p1_0.category_id
+              Cache Mode: logical
+              Hits: 10  Misses: 10  Evictions: 0  Overflows: 0  Memory Usage: 2kB
+              Buffers: shared hit=20
+              ->  Index Scan using categories_pkey on categories c1_0  (cost=0.15..0.17 rows=1 width=234) (actual time=0.009..0.009 rows=1 loops=10)
+                    Index Cond: (id = p1_0.category_id)
+                    Buffers: shared hit=20
+Planning Time: 1.125 ms
+Execution Time: 0.709 ms
 ```
 
-My reading, in my own words: TBD
+4.1b Default list count
+```
+Aggregate  (cost=3302.44..3302.45 rows=1 width=8) (actual time=18.076..18.077 rows=1 loops=1)
+  Buffers: shared hit=387
+  ->  Index Only Scan using idx_products_active_newest on products p1_0  (cost=0.42..3052.43 rows=100001 width=8) (actual time=0.229..11.500 rows=100001 loops=1)
+        Heap Fetches: 0
+        Buffers: shared hit=387
+Planning Time: 0.591 ms
+Execution Time: 18.206 ms
+```
+
+4.2 Text search page (common word)
+```
+Limit  (cost=0.57..15.42 rows=20 width=378) (actual time=0.206..0.352 rows=20 loops=1)
+  Buffers: shared hit=18
+  ->  Nested Loop  (cost=0.57..8996.80 rows=12121 width=378) (actual time=0.205..0.348 rows=20 loops=1)
+        Buffers: shared hit=18
+        ->  Index Scan using idx_products_active_newest on products p1_0  (cost=0.42..8692.50 rows=12121 width=144) (actual time=0.143..0.263 rows=20 loops=1)
+"              Filter: (lower((name)::text) ~~ '%mouse%'::text)"
+              Rows Removed by Filter: 134
+              Buffers: shared hit=8
+        ->  Memoize  (cost=0.16..0.18 rows=1 width=234) (actual time=0.003..0.003 rows=1 loops=20)
+              Cache Key: p1_0.category_id
+              Cache Mode: logical
+              Hits: 15  Misses: 5  Evictions: 0  Overflows: 0  Memory Usage: 1kB
+              Buffers: shared hit=10
+              ->  Index Scan using categories_pkey on categories c1_0  (cost=0.15..0.17 rows=1 width=234) (actual time=0.008..0.008 rows=1 loops=5)
+                    Index Cond: (id = p1_0.category_id)
+                    Buffers: shared hit=10
+Planning:
+  Buffers: shared hit=1
+Planning Time: 0.928 ms
+Execution Time: 0.477 ms
+```
+
+4.3 Text search count (common word)
+```
+Aggregate  (cost=2544.43..2544.44 rows=1 width=8) (actual time=18.779..18.780 rows=1 loops=1)
+  Buffers: shared hit=2240
+  ->  Bitmap Heap Scan on products p1_0  (cost=110.31..2514.12 rows=12121 width=8) (actual time=2.847..17.953 rows=12500 loops=1)
+"        Recheck Cond: (lower((name)::text) ~~ '%mouse%'::text)"
+        Filter: active
+        Heap Blocks: exact=2222
+        Buffers: shared hit=2240
+        ->  Bitmap Index Scan on idx_products_name_trgm  (cost=0.00..107.28 rows=12121 width=0) (actual time=2.471..2.471 rows=12500 loops=1)
+"              Index Cond: (lower((name)::text) ~~ '%mouse%'::text)"
+              Buffers: shared hit=18
+Planning:
+  Buffers: shared hit=1
+Planning Time: 0.428 ms
+Execution Time: 18.863 ms
+```
+
+4.5a Filtered page (after tiebreaker fix)
+```
+Limit  (cost=0.56..57.68 rows=20 width=378) (actual time=0.201..0.499 rows=20 loops=1)
+  Buffers: shared hit=25
+  ->  Nested Loop  (cost=0.56..5375.02 rows=1882 width=378) (actual time=0.200..0.492 rows=20 loops=1)
+        Buffers: shared hit=25
+        ->  Index Scan using idx_products_active_category_price on products p1_0  (cost=0.42..5343.32 rows=1882 width=144) (actual time=0.166..0.419 rows=20 loops=1)
+"              Index Cond: ((category_id = 1) AND (price >= '100'::numeric) AND (price <= '2000'::numeric))"
+              Buffers: shared hit=23
+        ->  Materialize  (cost=0.15..8.17 rows=1 width=234) (actual time=0.002..0.002 rows=1 loops=20)
+              Buffers: shared hit=2
+              ->  Index Scan using categories_pkey on categories c1_0  (cost=0.15..8.17 rows=1 width=234) (actual time=0.023..0.025 rows=1 loops=1)
+                    Index Cond: (id = 1)
+                    Buffers: shared hit=2
+Planning Time: 0.588 ms
+Execution Time: 0.556 ms
+```
+
+4.4b Filtered count
+```
+Aggregate  (cost=87.47..87.48 rows=1 width=8) (actual time=1.252..1.253 rows=1 loops=1)
+  Buffers: shared hit=13
+  ->  Index Only Scan using idx_products_active_category_price on products p1_0  (cost=0.42..82.76 rows=1882 width=8) (actual time=0.144..0.982 rows=1896 loops=1)
+"        Index Cond: ((category_id = 1) AND (price >= '100'::numeric) AND (price <= '2000'::numeric))"
+        Heap Fetches: 0
+        Buffers: shared hit=13
+Planning Time: 0.382 ms
+Execution Time: 1.287 ms
+```
+
+4.6a Rare word page
+```
+Limit  (cost=158.68..158.71 rows=10 width=378) (actual time=1.532..1.539 rows=15 loops=1)
+  Buffers: shared hit=58
+  ->  Sort  (cost=158.68..158.71 rows=10 width=378) (actual time=1.531..1.535 rows=15 loops=1)
+        Sort Key: p1_0.created_at DESC, p1_0.id DESC
+        Sort Method: quicksort  Memory: 28kB
+        Buffers: shared hit=58
+        ->  Hash Join  (cost=120.35..158.52 rows=10 width=378) (actual time=1.366..1.430 rows=15 loops=1)
+              Hash Cond: (p1_0.category_id = c1_0.id)
+              Buffers: shared hit=58
+              ->  Bitmap Heap Scan on products p1_0  (cost=103.38..141.51 rows=10 width=144) (actual time=1.269..1.326 rows=15 loops=1)
+"                    Recheck Cond: (lower((name)::text) ~~ '%keyboard #488%'::text)"
+                    Filter: active
+                    Heap Blocks: exact=4
+                    Buffers: shared hit=57
+                    ->  Bitmap Index Scan on idx_products_name_trgm  (cost=0.00..103.38 rows=10 width=0) (actual time=1.228..1.229 rows=15 loops=1)
+"                          Index Cond: (lower((name)::text) ~~ '%keyboard #488%'::text)"
+                          Buffers: shared hit=53
+              ->  Hash  (cost=13.10..13.10 rows=310 width=234) (actual time=0.056..0.057 rows=10 loops=1)
+                    Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                    Buffers: shared hit=1
+                    ->  Seq Scan on categories c1_0  (cost=0.00..13.10 rows=310 width=234) (actual time=0.037..0.040 rows=10 loops=1)
+                          Buffers: shared hit=1
+Planning:
+  Buffers: shared hit=1
+Planning Time: 1.520 ms
+Execution Time: 1.681 ms
+```
+
+4.6b Rare word count
+```
+Aggregate  (cost=141.54..141.55 rows=1 width=8) (actual time=1.549..1.550 rows=1 loops=1)
+  Buffers: shared hit=57
+  ->  Bitmap Heap Scan on products p1_0  (cost=103.38..141.51 rows=10 width=8) (actual time=1.432..1.494 rows=15 loops=1)
+"        Recheck Cond: (lower((name)::text) ~~ '%keyboard #488%'::text)"
+        Filter: active
+        Heap Blocks: exact=4
+        Buffers: shared hit=57
+        ->  Bitmap Index Scan on idx_products_name_trgm  (cost=0.00..103.38 rows=10 width=0) (actual time=1.390..1.391 rows=15 loops=1)
+"              Index Cond: (lower((name)::text) ~~ '%keyboard #488%'::text)"
+              Buffers: shared hit=53
+Planning:
+  Buffers: shared hit=1
+Planning Time: 1.139 ms
+Execution Time: 1.742 ms
+```
 
 ### 8.1 After summary (HTTP, headline medians)
 
 | Request | Before median (ms) | After indexes (ms) | Change (%) | After indexes + Redis, repeated calls (ms) | Change (%) | Larger than the noise level? |
 |---|---|---|---|---|---|---|
-| 1 Default list | 23.1 | | | | | |
-| 2 Text search (common word) | 49.2 | | | | | |
-| 3 Filtered and sorted | 18.8 (re-taken) | | | | | |
-| 4 One product by id | 3.0 | | | | | |
-| 5 Text search (rare word) | 23.5 | | | | | |
+| 1 Default list | 23.1 |7.6 |67.10% | | | |
+| 2 Text search (common word) | 49.2 |9.1 |81.50% | | | |
+| 3 Filtered and sorted | 18.8 (re-taken) |5.1 |72.87% | | | |
+| 4 One product by id | 3.0 |3.1 |-3.33% | | | |
+| 5 Text search (rare word) | 23.5 |4.6 |80.42% | | | |
 
 Change (%) = (before − after) ÷ before × 100.
 
@@ -534,8 +680,8 @@ Report a request only if its change is larger than its noise level. If a change 
 
 | Search term | Matches | Before median (ms) | After indexes (ms) | After Redis, repeated (ms) | Plan after indexes (index used) |
 |---|---|---|---|---|---|
-| Common word ("mouse") | 12,500 | 49.2 | | | |
-| Rare word | 15 | 23.5 | | | |
+| Common word ("mouse") | 12,500 | 49.2 |9.1 | |Index Scan with name filter , Bitmap Index Scan , Bitmap Heap Scan |
+| Rare word | 15 | 23.5 |4.6 | |Bitmap Index Scan |
 
 ### 8.3 Redis stage: hit and miss separately
 
