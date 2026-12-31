@@ -11,6 +11,9 @@ import com.harsha.shopsphere.product.entity.Product;
 import com.harsha.shopsphere.product.repository.CategoryRepository;
 import com.harsha.shopsphere.product.repository.ProductRepository;
 import com.harsha.shopsphere.product.repository.ProductSpecifications;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
+import org.springframework.cache.annotation.Caching;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -37,6 +40,16 @@ public class ProductService {
     }
 
     //public reads
+    @Cacheable(
+            value = "productPages",
+            key = "T(java.lang.String).valueOf(#text == null ? '' : #text.trim().toLowerCase())"
+                    + " + '|' + #categoryId"
+                    + " + '|' + #minPrice"
+                    + " + '|' + #maxPrice"
+                    + " + '|' + #pageable.pageNumber"
+                    + " + '|' + #pageable.pageSize"
+                    + " + '|' + #pageable.sort"
+    )
     @Transactional(readOnly = true)
     public PageResponse<ProductResponse> search(String text , Long categoryId ,
                                                 BigDecimal minPrice , BigDecimal maxPrice ,
@@ -64,6 +77,7 @@ public class ProductService {
         return PageResponse.from(productRepository.findAll(spec , stablePageable) , ProductResponse::from);
     }
 
+    @Cacheable(value = "product" , key = "#id")
     @Transactional(readOnly = true)
     public ProductResponse getActiveById(Long id) {
             Product product = findOrThrow(id);
@@ -81,6 +95,7 @@ public class ProductService {
         return PageResponse.from(productRepository.findBySellerId(sellerId , withIdTieBreaker(pageable)) , ProductResponse ::from);
     }
 
+    @CacheEvict(value = "productPages", allEntries = true)
     @Transactional
     public ProductResponse create(ProductRequest request , Long sellerId) {
         Category category = findCategory(request.categoryId());
@@ -91,6 +106,10 @@ public class ProductService {
         return ProductResponse.from(productRepository.save(product));
     }
 
+    @Caching(evict = {
+            @CacheEvict(value = "product", key = "#id"),
+            @CacheEvict(value = "productPages", allEntries = true)
+    })
     @Transactional
     public ProductResponse update(Long id , ProductRequest request , Long actingUserId , boolean admin) {
         Product product = findOrThrow(id);
@@ -105,6 +124,10 @@ public class ProductService {
         return ProductResponse.from(product);
     }
 
+    @Caching(evict = {
+            @CacheEvict(value = "product", key = "#id"),
+            @CacheEvict(value = "productPages", allEntries = true)
+    })
     @Transactional
     public ProductResponse changeStatus(Long id , boolean active , Long actingUserId , boolean admin) {
         Product product = findOrThrow(id);
@@ -113,6 +136,10 @@ public class ProductService {
         return ProductResponse.from(product);
     }
 
+    @Caching(evict = {
+            @CacheEvict(value = "product", key = "#id"),
+            @CacheEvict(value = "productPages", allEntries = true)
+    })
     @Transactional
     public ProductResponse changeStock(Long id , int stock , Long actingUserId , boolean admin) {
         Product product = findOrThrow(id);

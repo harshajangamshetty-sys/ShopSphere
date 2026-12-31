@@ -8,6 +8,9 @@ import com.harsha.shopsphere.product.dto.CategoryResponse;
 import com.harsha.shopsphere.product.entity.Category;
 import com.harsha.shopsphere.product.repository.CategoryRepository;
 import com.harsha.shopsphere.product.repository.ProductRepository;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
+import org.springframework.cache.annotation.Caching;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,6 +29,7 @@ public class CategoryService {
         this.categoryRepository = categoryRepository;
     }
 
+    @Cacheable(value = "categories", key = "'all'")
     @Transactional(readOnly = true)
     public List<CategoryResponse> findAll() {
         return categoryRepository.findAll(Sort.by("name"))
@@ -34,6 +38,11 @@ public class CategoryService {
                 .toList();
     }
 
+    @Caching(evict = {
+            @CacheEvict(value = "categories", allEntries = true),
+            @CacheEvict(value = "product", allEntries = true),
+            @CacheEvict(value = "productPages", allEntries = true)
+    })
     @Transactional
     public CategoryResponse create(CategoryRequest request) {
         String name = request.name().trim();
@@ -44,6 +53,11 @@ public class CategoryService {
         return CategoryResponse.from(categoryRepository.save(new Category(name)));
     }
 
+    @Caching(evict = {
+            @CacheEvict(value = "categories", allEntries = true),
+            @CacheEvict(value = "product", allEntries = true),
+            @CacheEvict(value = "productPages", allEntries = true)
+    })
     @Transactional
     public CategoryResponse update(Long id , CategoryRequest request) {
         Category category = findOrThrow(id);
@@ -55,6 +69,11 @@ public class CategoryService {
         return CategoryResponse.from(category);
     }
 
+    @Caching(evict = {
+            @CacheEvict(value = "categories", allEntries = true),
+            @CacheEvict(value = "product", allEntries = true),
+            @CacheEvict(value = "productPages", allEntries = true)
+    })
     @Transactional
     public void delete(Long id) {
         Category category = findOrThrow(id);
